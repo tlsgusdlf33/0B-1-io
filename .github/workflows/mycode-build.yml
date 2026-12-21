@@ -100,9 +100,17 @@ jobs:
         shell: pwsh
         run: |
           $exe = Get-ChildItem app\dist\MyCode-Setup-*.exe | Select-Object -First 1
-          Start-Process $exe.FullName -ArgumentList '/S' -Wait
           $installed = "$env:LOCALAPPDATA\Programs\MyCode\MyCode.exe"
-          if (-not (Test-Path $installed)) { throw 'install failed: exe not found' }
+          # NSIS 무인 설치는 본 프로세스가 먼저 끝나므로 설치 완료까지 기다린다
+          $p = Start-Process $exe.FullName -ArgumentList '/S' -Wait -PassThru
+          "installer exit: $($p.ExitCode)"
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $installed); $i++) { Start-Sleep 2 }
+          if (-not (Test-Path $installed)) {
+            Get-ChildItem "$env:LOCALAPPDATA\Programs" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+            throw 'install failed: exe not found'
+          }
+          Start-Sleep 10
+          Get-Process MyCode -ErrorAction SilentlyContinue | Stop-Process -Force
           "installed: $installed"
           $env:MYCODE_SMOKE_DIR = "$PWD\smoke"
           $p = Start-Process $installed -PassThru
