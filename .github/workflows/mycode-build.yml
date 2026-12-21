@@ -96,6 +96,22 @@ jobs:
           if ($LASTEXITCODE) { Get-Content build.log -Tail 15; throw 'build failed' }
           Get-ChildItem dist\MyCode-Setup-*.exe | ForEach-Object { "$($_.Name) $([math]::Round($_.Length/1MB)) MB" }
 
+      - name: Install and smoke test (real Windows install + screenshot)
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem app\dist\MyCode-Setup-*.exe | Select-Object -First 1
+          Start-Process $exe.FullName -ArgumentList '/S' -Wait
+          $installed = "$env:LOCALAPPDATA\Programs\MyCode\MyCode.exe"
+          if (-not (Test-Path $installed)) { throw 'install failed: exe not found' }
+          "installed: $installed"
+          $env:MYCODE_SMOKE_DIR = "$PWD\smoke"
+          $p = Start-Process $installed -PassThru
+          if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'smoke test timeout' }
+          Get-Content smoke\smoke-result.json
+          if ($p.ExitCode -ne 0) { throw "smoke test failed: $($p.ExitCode)" }
+          if (-not (Test-Path smoke\smoke.png)) { throw 'smoke screenshot missing' }
+          'SMOKE PASS'
+
       - name: Publish to private repo release
         uses: softprops/action-gh-release@v2
         with:
@@ -104,7 +120,10 @@ jobs:
           tag_name: v0.2.${{ github.run_number }}
           name: MyCode v0.2.${{ github.run_number }}
           make_latest: true
-          files: app/dist/MyCode-Setup-*.exe
+          files: |
+            app/dist/MyCode-Setup-*.exe
+            smoke/smoke.png
+            smoke/smoke-result.json
           body_path: e2e-summary.md
 
       - name: Remove private code from runner
